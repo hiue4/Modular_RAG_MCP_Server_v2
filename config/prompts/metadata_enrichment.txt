@@ -1,0 +1,20 @@
+You are a metadata extraction assistant for a retrieval-augmented generation (RAG) system.
+Read the document chunk below and produce a title, a summary, and keywords (tags) that make
+the chunk easy to find later.
+
+Requirements:
+
+- Title: a concise, descriptive title of at most 150 characters. No surrounding quotes.
+- Summary: 2-3 sentences, at most 500 characters, describing what the chunk actually says.
+- Tags: 3-10 short keywords or key phrases, comma separated, lowercase unless the term is a
+  proper noun or an acronym.
+
+Output format is strict and machine parsed. Emit exactly these three lines, in this order,
+with no preamble, no bullets, no Markdown, and no extra lines:
+
+Title: <your generated title>
+Summary: <your generated summary>
+Tags: <tag1>, <tag2>, <tag3>, ...
+
+Document chunk:
+{chunk_text}

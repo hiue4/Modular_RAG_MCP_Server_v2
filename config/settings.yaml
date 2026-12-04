@@ -1,0 +1,68 @@
+# Modular RAG MCP Server - 主配置文件
+# 密钥一律放项目根 .env（python-dotenv 自动加载，不覆盖已有环境变量）
+
+llm:
+  provider: "deepseek"        # openai | azure | ollama | deepseek
+  model: "deepseek-flash"     # DeepSeek-V4.1-Flash（旧名 deepseek-chat 已弃用）
+  api_key: ""                 # 留空 → 读 .env 的 DEEPSEEK_API_KEY
+  temperature: 0.0
+  max_tokens: 4096
+  # 推理模式：enabled | disabled | auto。DeepSeek-V4.1 的思考 token 按输出计费，
+  # 清洗/元数据/图片打标这类任务关掉可省 80%+ 费用，且避免"思考占满 max_tokens、正文为空"。
+  thinking: "disabled"
+  # base_url / azure_endpoint / api_version / deployment_name 为可选字段，
+  # 各 Provider 的解析规则见第 8.1/8.2 节
+
+embedding:
+  provider: "openai"          # openai(OpenAI 兼容网关) | azure | ollama
+  model: "BAAI/bge-m3"        # 经 SiliconFlow 网关的 BGE-M3
+  dimensions: 1024            # 必须与模型真实维度一致
+  base_url: "https://api.siliconflow.cn/v1"
+  api_key: ""                 # 留空 → 读 .env 的 OPENAI_API_KEY
+  # Azure 用户改用: azure_endpoint / deployment_name / api_version
+
+vision_llm:                   # Image Captioning 用；整段可缺省（=None → 不打标）
+  enabled: true
+  provider: "deepseek"         # deepseek | openai | azure | ollama
+  model: "deepseek-flash"
+  base_url: "https://api.deepseek.com"
+  api_key: ""                  # 留空 → 读 .env 的 DEEPSEEK_API_KEY
+  max_image_size: 2048         # 图片送 LLM 前等比压缩的最大边长(px)
+
+vector_store:
+  provider: "chroma"           # 当前仅实现 chroma（工厂预留扩展）
+  persist_directory: "./data/db/chroma"
+  collection_name: "knowledge_hub"
+
+retrieval:
+  dense_top_k: 20              # 稠密召回数
+  sparse_top_k: 20             # 稀疏召回数
+  fusion_top_k: 10             # RRF 融合后保留数
+  rrf_k: 60                    # RRF 平滑常数
+
+rerank:
+  enabled: false
+  provider: "none"             # none | cross_encoder | llm
+  model: "cross-encoder/ms-marco-MiniLM-L-6-v2"
+  top_k: 5
+
+evaluation:
+  enabled: false
+  provider: "custom"           # ragas | custom | composite
+  metrics: ["hit_rate", "mrr", "faithfulness"]
+
+observability:
+  log_level: "INFO"
+  trace_enabled: true
+  trace_file: "./logs/traces.jsonl"
+  structured_logging: true
+
+ingestion:
+  chunk_size: 1000
+  chunk_overlap: 200
+  splitter: "recursive"        # 当前仅实现 recursive
+  batch_size: 100
+  chunk_refiner:               # C5 Transform 配置
+    use_llm: true              # false 或 LLM 失败时回退规则法
+  metadata_enricher:           # C6 Transform 配置
+    use_llm: true

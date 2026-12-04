@@ -1,0 +1,44 @@
+{
+  "test_cases": [
+    {
+      "query": "什么是模块化 RAG？它相比传统 RAG 有什么优势？",
+      "expected_chunk_ids": [],
+      "expected_sources": [
+        "tests/fixtures/sample_documents/blogger_intro.pdf"
+      ],
+      "reference_answer": "模块化 RAG 把检索增强生成拆分为加载、切分、嵌入、存储、检索、融合、重排、生成等可替换组件，通过配置与工厂在运行时组合。相比单体式 RAG，它的优势是组件边界清晰、可独立测试与替换，便于针对不同语料和成本约束调整实现。"
+    },
+    {
+      "query": "MCP 协议在 RAG 系统中承担什么角色？",
+      "expected_chunk_ids": [],
+      "expected_sources": [
+        "tests/fixtures/sample_documents/blogger_intro.pdf"
+      ],
+      "reference_answer": "MCP（Model Context Protocol）为模型与外部工具之间提供标准化的 JSON-RPC 接口。在本项目中，MCP Server 把检索、文档摘要、集合列表等能力暴露为 tools，客户端可以按统一协议发现并调用这些能力，从而让 RAG 服务与具体宿主解耦。"
+    },
+    {
+      "query": "BM25 稀疏检索是如何给文档打分的？",
+      "expected_chunk_ids": [],
+      "expected_sources": [
+        "tests/fixtures/sample_documents/complex_layout.pdf"
+      ],
+      "reference_answer": "BM25 基于词频、逆文档频率和文档长度归一化计算相关性：词频饱和函数限制高频词的边际收益，IDF 提升稀有词的权重，文档长度归一化避免长文档占优。它依赖与查询侧一致的分词，否则召回会被静默破坏。"
+    },
+    {
+      "query": "RRF 融合算法为什么不需要对不同检索分数做归一化？",
+      "expected_chunk_ids": [],
+      "expected_sources": [
+        "tests/fixtures/sample_documents/complex_layout.pdf"
+      ],
+      "reference_answer": "RRF 只使用每个结果在各自列表中的排名，贡献为 1/(k+rank)，完全不比较原始分数，因此稠密相似度与 BM25 分数即使量纲不同也不会互相压制。多路结果按 chunk_id 去重后累加排名贡献，分数越高表示在越多列表中排名靠前。"
+    },
+    {
+      "query": "Chroma 在项目中承担什么职责？它的持久化目录如何配置？",
+      "expected_chunk_ids": [],
+      "expected_sources": [
+        "tests/fixtures/sample_documents/qa_test_01.pdf"
+      ],
+      "reference_answer": "Chroma 作为向量库，负责持久化 chunk 的稠密向量、原文与元数据，并支持按向量相似度查询、按 ID 回查与按 collection 管理。持久化目录由 vector_store.persist_directory 配置，相对路径会经 resolve_path 锚定到仓库根，保证从任意工作目录启动都指向同一份数据。"
+    }
+  ]
+}
