@@ -146,7 +146,7 @@ notepad .env
 | `ingestion.chunk_size` | int | `1000` | 切分长度（字符） |
 | `ingestion.chunk_overlap` | int | `200` | 必须 < chunk_size |
 | `ingestion.splitter` | str | `recursive` | 当前仅 recursive |
-| `ingestion.batch_size` | int | `100` | 编码批大小 |
+| `ingestion.max_images_per_chunk` | int | `6` | **单块最多几张图**。图片描述会放大 chunk，超出后按占位符边界再拆；6 张 × 约 324 字符 + 正文 ≈ 3000 字符，稳在 embedding 上限内 |
 | `ingestion.chunk_refiner.use_llm` | bool | `true` | 关掉可省 LLM 调用（失败自动回退规则法） |
 | `ingestion.chunk_refiner.prompt_path` | str? | `config/prompts/chunk_refinement.txt` | 自定义模板路径 |
 | `ingestion.metadata_enricher.use_llm` | bool | `true` | 同上 |

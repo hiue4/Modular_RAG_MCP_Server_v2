@@ -31,12 +31,17 @@ from src.ingestion.chunking.document_chunker import IMAGE_PLACEHOLDER_PATTERN
 pytestmark = pytest.mark.unit
 
 
-def _make_settings(chunk_size: int = 120, chunk_overlap: int = 20) -> Settings:
+def _make_settings(
+    chunk_size: int = 120,
+    chunk_overlap: int = 20,
+    max_images_per_chunk: int = 6,
+) -> Settings:
     """构造只覆盖摄取参数的 Settings（不触发任何网络/密钥检查）。
 
     Args:
         chunk_size: 切分目标长度。
         chunk_overlap: 相邻块重叠长度。
+        max_images_per_chunk: 单块图片数上限（图片感知拆分的阈值）。
 
     Returns:
         新的 frozen Settings；``ingestion`` 段已用显式参数覆盖。
@@ -51,6 +56,7 @@ def _make_settings(chunk_size: int = 120, chunk_overlap: int = 20) -> Settings:
         base.ingestion,
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,
+        max_images_per_chunk=max_images_per_chunk,
     )
     return replace(base, ingestion=ingestion)
 
@@ -239,3 +245,88 @@ def test_real_recursive_splitter_produces_multiple_chunks() -> None:
         assert chunk.text.strip()
         assert chunk.metadata["chunk_index"] == index
         assert chunk.id.startswith(f"{document.id}_{index:04d}_")
+
+
+def _placeholders_text(count: int) -> str:
+    """生成 count 个连续图片占位符的文本（模拟纯图片页）。
+
+    Args:
+        count: 占位符数量。
+
+    Returns:
+        以空行分隔的占位符串；总长度通常 < chunk_size，切分器不会主动拆。
+
+    Raises:
+        无。
+    """
+    return "\n\n".join(f"[IMAGE: img_{index}]" for index in range(count))
+
+
+def _images_metadata(count: int) -> dict:
+    """构造与占位符一一对应的文档级图片元数据。
+
+    Args:
+        count: 图片数量。
+
+    Returns:
+        含 ``images`` 列表的 metadata dict（每张图带 id/path/page）。
+
+    Raises:
+        无。
+    """
+    return {
+        "images": [
+            {"id": f"img_{index}", "path": f"images/img_{index}.png", "page": index + 1}
+            for index in range(count)
+        ]
+    }
+
+
+def test_image_budget_splits_dense_image_segment() -> None:
+    """41 个占位符的单个片段必须按上限（6）拆成多块，且占位符守恒。"""
+    chunker = DocumentChunker(_make_settings(max_images_per_chunk=6))
+    text = _placeholders_text(41)
+    _install_splitter(chunker, [text])
+    document = _document(text, metadata=_images_metadata(41))
+
+    chunks = chunker.split_document(document)
+
+    counts = [len(IMAGE_PLACEHOLDER_PATTERN.findall(chunk.text)) for chunk in chunks]
+    assert len(chunks) == 7  # ceil(41 / 6)
+    assert counts == [6, 6, 6, 6, 6, 6, 5]
+    assert sum(counts) == 41
+    # ID 唯一、序号连续、每个 chunk 的图片子集与占位符一一对应。
+    assert len({chunk.id for chunk in chunks}) == len(chunks)
+    assert [chunk.metadata["chunk_index"] for chunk in chunks] == list(range(7))
+    for chunk in chunks:
+        referenced = IMAGE_PLACEHOLDER_PATTERN.findall(chunk.text)
+        assert len(chunk.metadata.get("images", [])) == len(referenced)
+
+
+def test_image_budget_keeps_small_segment_intact() -> None:
+    """图片数未超上限的片段保持原样（不因图片感知逻辑被误拆）。"""
+    chunker = DocumentChunker(_make_settings(max_images_per_chunk=6))
+    text = _placeholders_text(4)
+    _install_splitter(chunker, [text])
+    document = _document(text, metadata=_images_metadata(4))
+
+    chunks = chunker.split_document(document)
+
+    assert len(chunks) == 1
+    assert len(IMAGE_PLACEHOLDER_PATTERN.findall(chunks[0].text)) == 4
+
+
+def test_image_budget_never_breaks_placeholder() -> None:
+    """拆分后每个占位符仍完整可解析（切点只在占位符之后）。"""
+    chunker = DocumentChunker(_make_settings(max_images_per_chunk=2))
+    text = _placeholders_text(5)
+    _install_splitter(chunker, [text])
+    document = _document(text, metadata=_images_metadata(5))
+
+    chunks = chunker.split_document(document)
+
+    joined = "".join(chunk.text for chunk in chunks)
+    for index in range(5):
+        assert f"[IMAGE: img_{index}]" in joined
+    # 不允许出现被切断的占位符残留（如 "[IMAGE: img" 末尾缺右括号）。
+    assert joined.count("[IMAGE:") == 5

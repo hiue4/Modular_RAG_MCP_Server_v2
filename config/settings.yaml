@@ -62,6 +62,9 @@ ingestion:
   chunk_overlap: 200
   splitter: "recursive"        # 当前仅实现 recursive
   batch_size: 100
+  # 单个 chunk 最多几张图：图片描述会显著放大 chunk，超出后按占位符边界再拆。
+  # 6 张 × 约 324 字符 + 正文 1000 ≈ 3000 字符，稳定低于 embedding 上限。
+  max_images_per_chunk: 6
   chunk_refiner:               # C5 Transform 配置
     use_llm: true              # false 或 LLM 失败时回退规则法
   metadata_enricher:           # C6 Transform 配置

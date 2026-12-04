@@ -520,6 +520,8 @@ class IngestionSettings:
         chunk_overlap: 相邻块重叠长度，必须小于 chunk_size。
         splitter: 切分器 provider（当前仅 ``recursive``）。
         batch_size: 编码 / 批处理批大小。
+        max_images_per_chunk: 单个 chunk 最多允许的图片占位符数量；超出则按占位符
+            边界再拆（防止图片描述把 chunk 撑爆 embedding 上限）。
         chunk_refiner: ChunkRefiner 的可选配置字典（``use_llm`` / ``prompt_path``）。
         metadata_enricher: MetadataEnricher 的可选配置字典。
 
@@ -532,6 +534,7 @@ class IngestionSettings:
     chunk_overlap: int
     splitter: str
     batch_size: int
+    max_images_per_chunk: int = 6
     chunk_refiner: dict[str, Any] | None = None
     metadata_enricher: dict[str, Any] | None = None
 
@@ -698,6 +701,9 @@ class Settings:
                 chunk_overlap=_require_int(ing_data, "chunk_overlap", "ingestion"),
                 splitter=_require_str(ing_data, "splitter", "ingestion"),
                 batch_size=_require_int(ing_data, "batch_size", "ingestion"),
+                max_images_per_chunk=_require_int(
+                    ing_data, "max_images_per_chunk", "ingestion", default=6
+                ),
                 # 两个 Transform 子段允许缺省；存在时深拷贝成普通 dict，避免与 yaml 对象共享。
                 chunk_refiner=_as_plain_dict(
                     ing_data.get("chunk_refiner"), "ingestion.chunk_refiner"
@@ -800,6 +806,10 @@ def validate_settings(settings: Settings) -> None:
             )
         if ingestion.batch_size <= 0:
             raise SettingsError("Field 'ingestion.batch_size' must be a positive integer")
+        if ingestion.max_images_per_chunk <= 0:
+            raise SettingsError(
+                "Field 'ingestion.max_images_per_chunk' must be a positive integer"
+            )
 
     # Step 5: Vision 段的 max_image_size 只有在段存在时才校验。
     if settings.vision_llm is not None and settings.vision_llm.max_image_size <= 0:

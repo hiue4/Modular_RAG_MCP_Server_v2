@@ -47,6 +47,11 @@ logger = get_logger(__name__)
 # 捕获组只取 id 本身，尾部空白由调用方 strip。
 IMAGE_PLACEHOLDER_PATTERN = re.compile(r"\[IMAGE:\s*([^\]]+)\]")
 
+# 单个 chunk 允许的图片占位符上限（配置缺省时使用）。
+# 图片描述会显著放大 chunk：6 张 × 约 324 字符 + 正文 1000 ≈ 3000 字符，
+# 稳定低于 embedding 的 4000 字符安全线与模型 8192 token 上限。
+DEFAULT_MAX_IMAGES_PER_CHUNK = 6
+
 
 class DocumentChunker:
     """把一个 ``Document`` 切成 ``List[Chunk]``，并补齐全部块级元数据。
@@ -92,6 +97,13 @@ class DocumentChunker:
 
         # Step 3: 记录 provider 名供 trace 展示（工厂可能返回不同实现，不能写死）。
         self._splitter_name: str = str(settings.ingestion.splitter or "recursive")
+
+        # Step 4: 图片感知拆分阈值——图片描述会把 chunk 撑大，必须限制单块图片数。
+        # 非正配置在 Settings 校验期就会被拒绝；这里再兜一层，保证直接构造也安全。
+        configured = int(settings.ingestion.max_images_per_chunk or 0)
+        self._max_images_per_chunk: int = (
+            configured if configured > 0 else DEFAULT_MAX_IMAGES_PER_CHUNK
+        )
 
     @property
     def splitter_name(self) -> str:
@@ -139,6 +151,11 @@ class DocumentChunker:
         if not segments:
             raise ValueError(f"Splitter {self._splitter_name!r} returned no usable chunks")
 
+        # Step 3b: 图片感知拆分——按字符切分时，连续的图片占位符可能只有几百字符，
+        # 不会被切分器拆开；但打标后每张图会追加约 300 字符描述，足以撑爆 embedding。
+        # 这里按"占位符边界"再切一次，保证单块图片数不超过上限（绝不切断描述）。
+        segments = self._split_by_image_budget(segments)
+
         # Step 4: 逐片段组装 Chunk——ID 与元数据都必须在这里一次到位，
         # 下游 Transform 只追加字段，不再改动这两项契约。
         chunks: list[Chunk] = []
@@ -162,6 +179,56 @@ class DocumentChunker:
             self._splitter_name,
         )
         return chunks
+
+    def _split_by_image_budget(self, segments: list[str]) -> list[str]:
+        """按"单块图片数上限"拆分切分器产出的片段（不切断占位符）。
+
+        Args:
+            segments: 切分器产出的片段列表（已过滤纯空白）。
+
+        Returns:
+            拆分后的片段列表：顺序不变、占位符总数守恒、每块图片数 <= 上限。
+
+        Raises:
+            无。纯字符串处理；占位符正则来自模块级常量，失败只可能返回原片段。
+
+        Note:
+            - 切点只落在**占位符结束位置**，不会切进 ``[IMAGE: id]`` 或正文句子中间；
+            - 组内图片之间的正文随所在组走，不会丢字；
+            - 拆分后重叠会消失（重叠只作用于文本，重复 caption 没有意义）。
+        """
+        if self._max_images_per_chunk <= 0:  # pragma: no cover - 构造期已兜底
+            return segments
+
+        expanded: list[str] = []
+        for segment in segments:
+            matches = list(IMAGE_PLACEHOLDER_PATTERN.finditer(segment))
+            # 图片数未超限 → 原样保留（绝大多数正文块走这条路径）。
+            if len(matches) <= self._max_images_per_chunk:
+                expanded.append(segment)
+                continue
+
+            # 按每 max_images 个占位符一组切开；最后一组不足也单独成块。
+            start = 0
+            for index in range(0, len(matches), self._max_images_per_chunk):
+                group = matches[index : index + self._max_images_per_chunk]
+                end = group[-1].end()
+                piece = segment[start:end].strip()
+                if piece:
+                    expanded.append(piece)
+                start = end
+            tail = segment[start:].strip()
+            if tail:
+                expanded.append(tail)
+
+        if len(expanded) != len(segments):
+            logger.info(
+                "Image-aware split: %d segment(s) -> %d chunk(s), max_images_per_chunk=%d",
+                len(segments),
+                len(expanded),
+                self._max_images_per_chunk,
+            )
+        return expanded
 
     @staticmethod
     def _generate_chunk_id(doc_id: str, index: int, text: str) -> str:
