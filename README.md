@@ -165,6 +165,33 @@ uv run python scripts/delete_documents.py --purge-collection --collection defaul
 ```
 不加 `--yes` 只打印将要删除什么，不会真的删。
 
+### 检索质量基准（recall@k / MRR / nDCG@k + 消融）
+
+```powershell
+# 50 条合成 query，四组配置对比（约 5–8 分钟，成本 < ¥1）
+uv run python scripts/benchmark_retrieval.py --limit 50 --no-proxy
+# 不测精排（省 LLM 调用）
+uv run python scripts/benchmark_retrieval.py --limit 50 --skip-rerank
+```
+
+输出 `docs/benchmark.md`（表格报告）与 `data/benchmark/results_*.json`（原始指标）。
+
+> **合成标注集**：问题由 LLM 从 chunk 反向生成，与原文措辞相近，指标偏乐观；
+> 它适合做**配置间的相对比较**，不代表绝对检索质量。对外引用时请如实标注。
+
+本仓库实测（650 chunk / 13 篇文档 / 50 条 query）：
+
+| 配置 | recall@5 | MRR | nDCG@10 | P50 | P95 |
+|---|---|---|---|---|---|
+| dense-only | 62.0% | 0.413 | 0.501 | 125 ms | 156 ms |
+| sparse-only (BM25) | 72.0% | 0.462 | 0.548 | 125 ms | 141 ms |
+| hybrid (RRF) | 74.0% | 0.481 | 0.568 | 140 ms | 250 ms |
+| hybrid + LLM 精排 | 80.0% | 0.571 | 0.638 | 2.6 s | 3.0 s |
+
+结论：双路 + RRF 相比纯稠密 recall@5 **+12.0pt**；精排再 **+6.0pt**，但延迟高一个数量级——
+**精排应作为可选开关，而不是默认链路**。
+
+
 MCP Client（Claude Desktop / Copilot）配置示例：
 ```json
 { "mcpServers": { "modular-rag": {

@@ -302,6 +302,7 @@ def _cli_smoke() -> StepResult:
         "scripts/check_config.py",
         "scripts/cost_report.py",
         "scripts/delete_documents.py",
+        "scripts/benchmark_retrieval.py",
     ]
     failed: list[str] = []
     for relative in scripts:
@@ -324,7 +325,7 @@ def _cli_smoke() -> StepResult:
 
     return StepResult(
         key="cli",
-        title="CLI 入口冒烟（8 个 --help）",
+        title="CLI 入口冒烟（9 个 --help）",
         passed=not failed,
         seconds=time.monotonic() - started,
         detail="; ".join(failed) if failed else f"{len(scripts)}/{len(scripts)} 通过",
@@ -664,7 +665,7 @@ def _v_rows(results: list[StepResult]) -> list[tuple[str, str, str]]:
     doc_state = state("docstrings", "全部类/函数注释达标")
     ruff_state = state("ruff", "零告警")
     mypy_state = state("mypy", "零错误")
-    cli_state = state("cli", "8 个 CLI 入口正常")
+    cli_state = state("cli", "9 个 CLI 入口正常")
 
     return [
         ("V1  uv sync / 锁一致", *lock_state),
