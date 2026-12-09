@@ -524,10 +524,13 @@ class IngestionSettings:
             边界再拆（防止图片描述把 chunk 撑爆 embedding 上限）。
         chunk_refiner: ChunkRefiner 的可选配置字典（``use_llm`` / ``prompt_path``）。
         metadata_enricher: MetadataEnricher 的可选配置字典。
+        contextual_retrieval: 上下文感知分块的可选配置字典（``enabled`` / ``mode`` /
+            ``max_prefix_chars`` / ``max_workers``）；缺省等价于关闭。
 
     Note:
-        ``chunk_refiner`` / ``metadata_enricher`` 保持 ``Dict`` 而非 dataclass：它们是
-        Transform 层内部参数，且被要求兼容"dataclass 与 dict 两种形态"（规格 9.4.1/9.4.2）。
+        ``chunk_refiner`` / ``metadata_enricher`` / ``contextual_retrieval`` 保持 ``Dict``
+        而非 dataclass：它们是 Transform 层内部参数，且被要求兼容"dataclass 与 dict 两种形态"
+        （规格 9.4.1/9.4.2）。
     """
 
     chunk_size: int
@@ -537,6 +540,7 @@ class IngestionSettings:
     max_images_per_chunk: int = 6
     chunk_refiner: dict[str, Any] | None = None
     metadata_enricher: dict[str, Any] | None = None
+    contextual_retrieval: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -710,6 +714,9 @@ class Settings:
                 ),
                 metadata_enricher=_as_plain_dict(
                     ing_data.get("metadata_enricher"), "ingestion.metadata_enricher"
+                ),
+                contextual_retrieval=_as_plain_dict(
+                    ing_data.get("contextual_retrieval"), "ingestion.contextual_retrieval"
                 ),
             )
 

@@ -47,7 +47,12 @@ from src.core.types import Chunk, Document
 from src.ingestion.chunking import DocumentChunker
 from src.ingestion.embedding import BatchProcessor, DenseEncoder, SparseEncoder
 from src.ingestion.storage import BM25Indexer, ImageStorage, VectorUpserter
-from src.ingestion.transform import ChunkRefiner, ImageCaptioner, MetadataEnricher
+from src.ingestion.transform import (
+    ChunkRefiner,
+    Contextualizer,
+    ImageCaptioner,
+    MetadataEnricher,
+)
 from src.libs.embedding import EmbeddingFactory
 from src.libs.loader import PdfLoader, SQLiteIntegrityChecker
 from src.observability.logger import get_logger
@@ -238,6 +243,9 @@ class IngestionPipeline:
         self.chunk_refiner = ChunkRefiner(self._settings)
         self.metadata_enricher = MetadataEnricher(self._settings)
         self.image_captioner = ImageCaptioner(self._settings)
+
+        # Step 7b（组件 6b）: 上下文感知前缀；配置缺失时 enabled=False，等价于不启用。
+        self.contextualizer = Contextualizer(self._settings)
 
         # Step 8（组件 7-9）: 编码三件套；DenseEncoder 需要已构造的 Embedding 后端。
         self.dense_encoder = DenseEncoder(
@@ -507,6 +515,16 @@ class IngestionPipeline:
                 captioned_chunks,
             )
 
+            # 4d: 上下文感知前缀（可关闭；关闭时零成本原样返回）。
+            chunks = self.contextualizer.transform(
+                chunks,
+                title=str(document.metadata.get("title") or path.stem),
+                trace=trace,
+            )
+            contextualized = sum(1 for chunk in chunks if chunk.metadata.get("context_prefix"))
+            if self.contextualizer.enabled:
+                logger.info("[%s] contextualize done | prefixed=%d", file_name, contextualized)
+
             transform_elapsed = self._elapsed_ms(transform_started)
             stages["transform"] = {
                 "refined_by_llm": refined_by_llm,
@@ -514,6 +532,7 @@ class IngestionPipeline:
                 "enriched_by_llm": enriched_by_llm,
                 "enriched_by_rule": enriched_by_rule,
                 "captioned_chunks": captioned_chunks,
+                "contextualized_chunks": contextualized,
             }
             if trace is not None:
                 trace.record_stage(

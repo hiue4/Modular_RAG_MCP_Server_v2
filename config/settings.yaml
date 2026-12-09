@@ -65,6 +65,14 @@ ingestion:
   # 单个 chunk 最多几张图：图片描述会显著放大 chunk，超出后按占位符边界再拆。
   # 6 张 × 约 324 字符 + 正文 1000 ≈ 3000 字符，稳定低于 embedding 上限。
   max_images_per_chunk: 6
+  # 上下文感知分块（Contextual Retrieval）：给每个 chunk 前置一句"它在文档中的位置"，
+  # 再送去向量化与建索引，可显著提升召回。默认关闭；开启后需重新摄取才生效。
+  #   mode: rule → 零 LLM 调用（标题 + 首句 + 位置）；llm → 每个 chunk 一次调用（结果有缓存）
+  contextual_retrieval:
+    enabled: false
+    mode: "rule"               # rule | llm
+    max_prefix_chars: 120
+    max_workers: 3
   chunk_refiner:               # C5 Transform 配置
     use_llm: true              # false 或 LLM 失败时回退规则法
   metadata_enricher:           # C6 Transform 配置

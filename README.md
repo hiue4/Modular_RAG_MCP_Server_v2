@@ -191,6 +191,21 @@ uv run python scripts/benchmark_retrieval.py --limit 50 --skip-rerank
 结论：双路 + RRF 相比纯稠密 recall@5 **+12.0pt**；精排再 **+6.0pt**，但延迟高一个数量级——
 **精排应作为可选开关，而不是默认链路**。
 
+### 上下文感知分块（默认关闭）
+
+给每个 chunk 前置一句"它在文档中的位置/主题"再向量化，是一种常见优化。本仓库实现并
+做了 A/B 对照（见 [docs/contextual_retrieval.md](docs/contextual_retrieval.md)）：
+
+| 模式 | 稠密路 recall@5 | 混合检索 recall@5 |
+|---|---|---|
+| 不开（基线） | 62.0% | **74.0%** |
+| 模板前缀（rule） | 58.0% | 58.0% |
+| LLM 前缀（llm） | **68.0%** | 68.0% |
+
+结论：单路有效（稠密 +6pt），但**混合检索反而下降**——两路排序相关性上升、互补性下降，
+RRF 失去纠错空间。因此**默认关闭**，配置项保留以便换语料后重跑实验。
+
+
 
 MCP Client（Claude Desktop / Copilot）配置示例：
 ```json

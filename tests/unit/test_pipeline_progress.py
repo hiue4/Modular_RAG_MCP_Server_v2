@@ -26,6 +26,7 @@ from src.core.trace.trace_context import TraceContext
 from src.core.types import Chunk, Document
 from src.ingestion.embedding import BatchResult
 from src.ingestion.pipeline import IngestionPipeline
+from src.ingestion.transform.contextualizer import Contextualizer
 
 pytestmark = pytest.mark.unit
 
@@ -418,6 +419,8 @@ def _assemble(
     pipeline.chunk_refiner = parts["refiner"]
     pipeline.metadata_enricher = parts["enricher"]
     pipeline.image_captioner = parts["captioner"]
+    # 上下文前缀默认关闭：这里注入一个"关"的实例，保持既有断言（不新增阶段）不变。
+    pipeline.contextualizer = Contextualizer(settings=None)
     pipeline.batch_processor = parts["batch"]
     pipeline.vector_upserter = parts["upserter"]
     pipeline.bm25_indexer = parts["bm25"]

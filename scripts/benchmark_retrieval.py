@@ -487,6 +487,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=42, help="抽样随机种子")
     parser.add_argument("--skip-rerank", action="store_true", help="不测精排（省 LLM 调用）")
     parser.add_argument("--regenerate", action="store_true", help="忽略缓存重新生成 query")
+    parser.add_argument(
+        "--query-cache",
+        default=None,
+        help="指定 query 缓存文件（A/B 对比两个 collection 时必须共用，保证问的是同一批问题）",
+    )
     parser.add_argument("--no-proxy", action="store_true", help="本进程直连，不走系统代理")
     parser.add_argument("--json-out", default=None, help="指标 JSON 输出路径")
     parser.add_argument("--md-out", default="docs/benchmark.md", help="Markdown 报告输出路径")
@@ -538,7 +543,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     logger.info("Corpus: %d chunks / %d documents", len(chunks), len(docs))
 
     samples = _sample_chunks(chunks, args.limit, args.seed)
-    cache_path = resolve_path(f"{BENCHMARK_DIR}/queries_{args.collection}.json")
+    cache_path = resolve_path(
+        args.query_cache or f"{BENCHMARK_DIR}/queries_{args.collection}.json"
+    )
     try:
         queries = _generate_queries(settings, samples, cache_path, args.regenerate)
     except RuntimeError as exc:
