@@ -418,6 +418,74 @@ def _run_config(
     }
 
 
+def _run_config_multi(
+    name: str,
+    search: Any,
+    queries: list[dict[str, Any]],
+    top_k: int,
+) -> dict[str, Any]:
+    """跑多查询配置（``MultiQuerySearch.search`` 的签名与 ``HybridSearch`` 一致）。
+
+    Args:
+        name: 配置名。
+        search: ``MultiQuerySearch`` 实例。
+        queries: 合成 query 列表。
+        top_k: 每条 query 取回条数。
+
+    Returns:
+        与 :func:`_run_config` 同结构的指标字典。
+
+    Raises:
+        无。单条失败计入 ``failures``。
+
+    Note:
+        单独写一个函数而不是给 ``_run_config`` 加分支：多查询属于另一层编排
+        （变体扩展 + 跨变体融合），分开描述比挤在一个函数里清楚。
+    """
+    scores: list[dict[str, float]] = []
+    latencies: list[float] = []
+    failures = 0
+
+    for item in queries:
+        started = time.monotonic()
+        try:
+            results = search.search(item["query"], top_k=top_k)
+        except Exception as exc:  # noqa: BLE001 - 单条失败不影响整体指标
+            failures += 1
+            logger.warning("[%s] query failed: %s", name, exc)
+            continue
+        latencies.append((time.monotonic() - started) * 1000.0)
+        scores.append(_score_query(results, item["gold_id"], item["gold_doc"]))
+
+    if not scores:
+        return {
+            "name": name,
+            "queries": 0,
+            "recall5": 0.0,
+            "mrr": 0.0,
+            "ndcg10": 0.0,
+            "doc_hit": 0.0,
+            "latency_ms": {"p50": 0.0, "p95": 0.0, "mean": 0.0},
+            "failures": failures,
+        }
+
+    latencies.sort()
+    return {
+        "name": name,
+        "queries": len(scores),
+        "recall5": statistics.mean(s["recall5"] for s in scores),
+        "mrr": statistics.mean(s["rr"] for s in scores),
+        "ndcg10": statistics.mean(s["ndcg10"] for s in scores),
+        "doc_hit": statistics.mean(s["doc_hit"] for s in scores),
+        "latency_ms": {
+            "p50": latencies[len(latencies) // 2],
+            "p95": latencies[min(len(latencies) - 1, int(len(latencies) * 0.95))],
+            "mean": statistics.mean(latencies),
+        },
+        "failures": failures,
+    }
+
+
 def _render_markdown(rows: list[dict[str, Any]], meta: dict[str, Any]) -> str:
     """把结果渲染成 Markdown 报告。
 
@@ -486,6 +554,15 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--top-k", type=int, default=10, help="每条 query 取回结果数")
     parser.add_argument("--seed", type=int, default=42, help="抽样随机种子")
     parser.add_argument("--skip-rerank", action="store_true", help="不测精排（省 LLM 调用）")
+    parser.add_argument(
+        "--skip-multi-query", action="store_true", help="不测多查询（省 LLM 调用）"
+    )
+    parser.add_argument(
+        "--multi-query-mode",
+        choices=("llm", "rule"),
+        default="llm",
+        help="多查询的改写模式（rule 零成本，llm 效果更好）",
+    )
     parser.add_argument("--regenerate", action="store_true", help="忽略缓存重新生成 query")
     parser.add_argument(
         "--query-cache",
@@ -593,6 +670,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             rows.append(_run_config("hybrid+rerank", hybrid, queries, args.top_k, reranker=reranker))
         except Exception as exc:  # noqa: BLE001 - 精排失败不影响前三组结果
             logger.error("Rerank ablation skipped: %s", exc)
+
+    if not args.skip_multi_query:
+        try:
+            from src.core.query_engine.multi_query import MultiQuerySearch
+            from src.core.query_engine.query_rewriter import QueryRewriter
+
+            mq_config = dict(settings.retrieval.multi_query or {})
+            mq_config.update({"enabled": True, "mode": args.multi_query_mode})
+            mq_settings = replace(
+                settings, retrieval=replace(settings.retrieval, multi_query=mq_config)
+            )
+            multi = MultiQuerySearch(hybrid, QueryRewriter(mq_settings))
+            logger.info("Running hybrid + multi-query (%s) ...", args.multi_query_mode)
+            rows.append(
+                _run_config_multi(
+                    f"hybrid+multi({args.multi_query_mode})", multi, queries, args.top_k
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 多查询失败不影响已有结果
+            logger.error("Multi-query ablation skipped: %s", exc)
 
     # Step 2: 输出报告。
     meta = {

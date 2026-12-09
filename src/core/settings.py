@@ -459,6 +459,9 @@ class RetrievalSettings:
     sparse_top_k: int
     fusion_top_k: int
     rrf_k: int
+    # 多查询（RAG-Fusion）：enabled / mode(llm|rule) / max_variants / cache_dir。
+    # 用 dict 而非 dataclass：它是检索层的可选策略参数，缺省等价于关闭。
+    multi_query: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -643,6 +646,9 @@ class Settings:
             sparse_top_k=_require_int(ret_data, "sparse_top_k", "retrieval"),
             fusion_top_k=_require_int(ret_data, "fusion_top_k", "retrieval"),
             rrf_k=_require_int(ret_data, "rrf_k", "retrieval"),
+            multi_query=_as_plain_dict(
+                ret_data.get("multi_query"), "retrieval.multi_query"
+            ),
         )
 
         # Step 6: rerank 段——必填。

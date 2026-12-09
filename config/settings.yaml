@@ -39,6 +39,12 @@ retrieval:
   sparse_top_k: 20             # 稀疏召回数
   fusion_top_k: 10             # RRF 融合后保留数
   rrf_k: 60                    # RRF 平滑常数
+  # 多查询（RAG-Fusion）：把一个问题改写成多个说法分别检索，再用 RRF 融合。
+  # 默认关闭——它会让检索次数按变体数线性增长，先测收益再决定是否打开。
+  multi_query:
+    enabled: false
+    mode: "llm"                # llm | rule
+    max_variants: 3            # 额外变体数（不含原始 query）
 
 rerank:
   enabled: false

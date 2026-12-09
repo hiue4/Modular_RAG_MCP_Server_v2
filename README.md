@@ -205,6 +205,21 @@ uv run python scripts/benchmark_retrieval.py --limit 50 --skip-rerank
 结论：单路有效（稠密 +6pt），但**混合检索反而下降**——两路排序相关性上升、互补性下降，
 RRF 失去纠错空间。因此**默认关闭**，配置项保留以便换语料后重跑实验。
 
+### 多查询检索（默认关闭）
+
+把问题改写成多个说法分别检索再融合（RAG-Fusion），详见
+[docs/multi_query.md](docs/multi_query.md)：
+
+| 配置 | recall@5 | MRR | nDCG@10 | P95 |
+|---|---|---|---|---|
+| hybrid（基线） | 74.0% | 0.493 | 0.585 | 219 ms |
+| **hybrid + multi(rule)** | **78.0%** | **0.509** | **0.594** | 375 ms |
+| hybrid + multi(llm) | 76.0% | 0.483 | 0.571 | 2,297 ms |
+
+反直觉的结论：**零成本的规则改写打赢了 LLM 改写**（+4.0pt vs +2.0pt，且 MRR/nDCG 更好）。
+合成评估集天然偏向词面匹配，这一结论需要用人工标注集复核，因此默认关闭。
+
+
 
 
 MCP Client（Claude Desktop / Copilot）配置示例：

@@ -188,6 +188,8 @@ class QueryComponents:
     collection: str
     dense_enabled: bool
     dense_error: str | None = None
+    # 多查询（RAG-Fusion）包装器；None 表示走单查询路径（默认）。
+    multi_search: Any | None = None
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -392,6 +394,20 @@ def _build_components(settings: Settings, collection: str) -> QueryComponents:
     # 工厂创建失败也只会降级为 no-op，不会阻断查询。
     reranker = create_core_reranker(settings)
 
+    # Step 5b: 多查询（RAG-Fusion）——只有配置启用时才包装一层，否则保持单查询路径。
+    # 包装后拿不到 HybridSearchResult（两路详情），--verbose 会相应提示，这是已知取舍。
+    multi_search: MultiQuerySearch | None = None
+    if bool((settings.retrieval.multi_query or {}).get("enabled", False)):
+        from src.core.query_engine.multi_query import MultiQuerySearch
+        from src.core.query_engine.query_rewriter import QueryRewriter
+
+        multi_search = MultiQuerySearch(hybrid_search, QueryRewriter(settings))
+        get_logger("modular-rag.cli.query").info(
+            "multi-query enabled | mode=%s | max_variants=%d",
+            multi_search.rewriter.mode,
+            multi_search.rewriter.max_variants,
+        )
+
     # Step 6: 打包返回；dense_enabled 让输出层能解释"为什么结果全来自 BM25"。
     return QueryComponents(
         hybrid_search=hybrid_search,
@@ -399,6 +415,7 @@ def _build_components(settings: Settings, collection: str) -> QueryComponents:
         collection=collection,
         dense_enabled=dense_error is None,
         dense_error=dense_error,
+        multi_search=multi_search,
     )
 
 
@@ -452,21 +469,29 @@ def _run_query(
         # Step 3: 执行混合检索。return_details=True 才能拿到两路原始结果与失败信息，
         # 这是 --verbose 的全部信息来源；非 verbose 也不会因此多拷贝数据。
         search_started = time.perf_counter()
-        raw_result = components.hybrid_search.search(
-            query,
-            top_k=top_k,
-            trace=trace,
-            return_details=True,
-        )
-        search_elapsed_ms = (time.perf_counter() - search_started) * 1000.0
-
-        # Step 4: 兼容"返回裸 list"的实现差异，统一取出结果与详情对象。
-        if isinstance(raw_result, HybridSearchResult):
-            detail: HybridSearchResult | None = raw_result
-            fused_results = list(raw_result.results)
-        else:
+        if components.multi_search is not None:
+            # 多查询路径：变体扩展 + 跨变体融合，返回裸列表（无两路详情）。
+            fused_results = list(
+                components.multi_search.search(query, top_k=top_k, trace=trace)
+            )
             detail = None
-            fused_results = list(raw_result)
+        else:
+            raw_result = components.hybrid_search.search(
+                query,
+                top_k=top_k,
+                trace=trace,
+                return_details=True,
+            )
+
+            # Step 4: 兼容"返回裸 list"的实现差异，统一取出结果与详情对象。
+            if isinstance(raw_result, HybridSearchResult):
+                detail: HybridSearchResult | None = raw_result
+                fused_results = list(raw_result.results)
+            else:
+                detail = None
+                fused_results = list(raw_result)
+        # 两种路径共用同一段计时：多查询与单查询的耗时对比才有意义。
+        search_elapsed_ms = (time.perf_counter() - search_started) * 1000.0
 
         # Step 5: 打印预处理与三段中间结果（只有 verbose 才做，普通模式保持一行结论）。
         if verbose:
